@@ -23,6 +23,9 @@
     <!-- Email -->
     <PackageReference Include="MailKit" Version="4.8.0" />
 
+    <!-- Password Hashing -->
+    <PackageReference Include="BCrypt.Net-Next" Version="4.0.3" />
+
     <!-- Logging -->
     <PackageReference Include="Serilog" Version="4.1.0" />
     <PackageReference Include="Serilog.Sinks.Console" Version="6.0.0" />
