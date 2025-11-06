@@ -1,0 +1,39 @@
+FROM mcr.microsoft.com/dotnet/sdk:9.0 AS build
+WORKDIR /src
+
+# Copy solution and project files
+COPY ApmBackend.sln ./
+COPY ApmBackend.API/ApmBackend.API.csproj ./ApmBackend.API/
+COPY ApmBackend.Core/ApmBackend.Core.csproj ./ApmBackend.Core/
+COPY ApmBackend.Application/ApmBackend.Application.csproj ./ApmBackend.Application/
+COPY ApmBackend.Infrastructure/ApmBackend.Infrastructure.csproj ./ApmBackend.Infrastructure/
+
+# Restore dependencies
+RUN dotnet restore
+
+# Copy all source code
+COPY . .
+
+# Build the application
+WORKDIR /src/ApmBackend.API
+RUN dotnet build -c Release -o /app/build
+
+# Publish the application
+FROM build AS publish
+RUN dotnet publish -c Release -o /app/publish /p:UseAppHost=false
+
+# Runtime image
+FROM mcr.microsoft.com/dotnet/aspnet:9.0 AS final
+WORKDIR /app
+
+# Copy published files
+COPY --from=publish /app/publish .
+
+# Expose port
+EXPOSE 5000
+
+# Set environment variables
+ENV ASPNETCORE_URLS=http://+:5000
+
+# Run the application
+ENTRYPOINT ["dotnet", "ApmBackend.API.dll"]
