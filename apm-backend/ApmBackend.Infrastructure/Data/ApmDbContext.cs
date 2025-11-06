@@ -13,6 +13,11 @@ public class ApmDbContext : DbContext
     public DbSet<SystemMetric> SystemMetrics { get; set; }
     public DbSet<ProcessMetric> ProcessMetrics { get; set; }
     public DbSet<AgentMode> AgentModes { get; set; }
+    public DbSet<User> Users { get; set; }
+    public DbSet<RefreshToken> RefreshTokens { get; set; }
+    public DbSet<AuditLog> AuditLogs { get; set; }
+    public DbSet<Alert> Alerts { get; set; }
+    public DbSet<AlertRule> AlertRules { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -65,6 +70,79 @@ public class ApmDbContext : DbContext
         {
             entity.HasIndex(e => e.AgentIdRef).IsUnique();
             entity.HasIndex(e => e.Mode);
+        });
+
+        // Users
+        modelBuilder.Entity<User>(entity =>
+        {
+            entity.HasIndex(e => e.Email).IsUnique();
+            entity.HasIndex(e => e.Role);
+            entity.HasIndex(e => e.IsActive);
+
+            entity.HasMany(e => e.RefreshTokens)
+                  .WithOne(t => t.User)
+                  .HasForeignKey(t => t.UserId)
+                  .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasMany(e => e.AuditLogs)
+                  .WithOne(a => a.User)
+                  .HasForeignKey(a => a.UserId)
+                  .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        // RefreshTokens
+        modelBuilder.Entity<RefreshToken>(entity =>
+        {
+            entity.HasIndex(e => e.Token);
+            entity.HasIndex(e => e.ExpiresAt);
+            entity.HasIndex(e => new { e.UserId, e.ExpiresAt });
+        });
+
+        // AuditLogs
+        modelBuilder.Entity<AuditLog>(entity =>
+        {
+            entity.HasIndex(e => e.UserId);
+            entity.HasIndex(e => e.Action);
+            entity.HasIndex(e => e.CreatedAt);
+            entity.HasIndex(e => new { e.EntityType, e.EntityId });
+        });
+
+        // Alerts
+        modelBuilder.Entity<Alert>(entity =>
+        {
+            entity.HasIndex(e => e.AgentIdRef);
+            entity.HasIndex(e => e.Severity);
+            entity.HasIndex(e => e.IsAcknowledged);
+            entity.HasIndex(e => e.CreatedAt);
+            entity.HasIndex(e => new { e.AgentIdRef, e.CreatedAt });
+
+            entity.HasOne(e => e.Agent)
+                  .WithMany()
+                  .HasForeignKey(e => e.AgentIdRef)
+                  .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(e => e.AcknowledgedByUser)
+                  .WithMany()
+                  .HasForeignKey(e => e.AcknowledgedBy)
+                  .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        // AlertRules
+        modelBuilder.Entity<AlertRule>(entity =>
+        {
+            entity.HasIndex(e => e.AgentIdRef);
+            entity.HasIndex(e => e.MetricName);
+            entity.HasIndex(e => e.IsEnabled);
+
+            entity.HasOne(e => e.Agent)
+                  .WithMany()
+                  .HasForeignKey(e => e.AgentIdRef)
+                  .OnDelete(DeleteBehavior.Cascade);
+
+            entity.HasOne(e => e.Creator)
+                  .WithMany()
+                  .HasForeignKey(e => e.CreatedBy)
+                  .OnDelete(DeleteBehavior.Restrict);
         });
     }
 }
