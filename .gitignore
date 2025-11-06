@@ -1,0 +1,28 @@
+# Visual Studio
+**/.vs/
+**/Debug/
+**/Release/
+**/x64/
+**/x86/
+**/*.user
+**/*.suo
+**/*.ipch
+**/*.VC.db
+**/*.VC.opendb
+
+# C# Build
+**/bin/
+**/obj/
+**/packages/
+
+# Node
+**/node_modules/
+**/dist/
+**/build/
+
+# Logs
+**/*.log
+
+# OS
+.DS_Store
+Thumbs.db
