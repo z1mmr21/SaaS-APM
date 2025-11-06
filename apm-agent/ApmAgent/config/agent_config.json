@@ -1,0 +1,35 @@
+{
+  "agent": {
+    "id": "",
+    "name": "Windows-Agent-01",
+    "collect_interval_seconds": 60,
+    "batch_size": 100
+  },
+  "server": {
+    "url": "http://localhost:5000/api/metrics",
+    "timeout_seconds": 30,
+    "retry_attempts": 3
+  },
+  "collectors": {
+    "cpu": {
+      "enabled": true
+    },
+    "memory": {
+      "enabled": true
+    },
+    "disk": {
+      "enabled": true
+    },
+    "network": {
+      "enabled": true
+    }
+  },
+  "buffer": {
+    "max_size": 1000,
+    "flush_interval_seconds": 300
+  },
+  "logging": {
+    "level": "info",
+    "file": "logs/agent.log"
+  }
+}
