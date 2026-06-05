@@ -25,7 +25,6 @@ namespace apm {
                 return false;
             }
 
-            // Добавляем счетчик для общего использования CPU
             status = PdhAddEnglishCounter(cpuQuery_, L"\\Processor(_Total)\\% Processor Time", NULL, &cpuTotal_);
             if (status != ERROR_SUCCESS) {
                 spdlog::error("Failed to add CPU counter: {}", status);
@@ -33,7 +32,6 @@ namespace apm {
                 return false;
             }
 
-            // Первый сбор для инициализации
             PdhCollectQueryData(cpuQuery_);
 
             spdlog::info("CPU Collector initialized successfully");
@@ -92,5 +90,5 @@ namespace apm {
             return metrics;
         }
 
-    } // namespace collectors
-} // namespace apm
+    }
+}

@@ -33,5 +33,5 @@ namespace apm {
             PDH_HCOUNTER cpuTotal_;
         };
 
-    } // namespace collectors
-} // namespace apm
+    }
+}

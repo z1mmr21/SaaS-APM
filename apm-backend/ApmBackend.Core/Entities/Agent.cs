@@ -51,14 +51,43 @@ public class Agent
     [Column("is_online")]
     public bool IsOnline { get; set; } = true;
 
+    [Column("is_registered")]
+    public bool IsRegistered { get; set; } = false;
+
+    [Column("registered_at")]
+    public DateTime? RegisteredAt { get; set; }
+
+    [Required]
+    [Column("owner_id")]
+    public int OwnerId { get; set; }
+
+    [Column("project_id")]
+    public int? ProjectId { get; set; }
+
+    [Column("connection_code_id")]
+    public int? ConnectionCodeId { get; set; }
+
     [Column("created_at")]
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     [Column("updated_at")]
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 
-    // Navigation properties
+    [NotMapped]
+    public string? OwnerUsername { get; set; }
+
+    [ForeignKey("OwnerId")]
+    [System.Text.Json.Serialization.JsonIgnore]
+    public virtual User? Owner { get; set; }
+
+    [ForeignKey("ProjectId")]
+    public virtual Project? Project { get; set; }
+
     public virtual AgentMode? AgentMode { get; set; }
+    public virtual ICollection<AgentToken> Tokens { get; set; } = new List<AgentToken>();
     public virtual ICollection<SystemMetric> SystemMetrics { get; set; } = new List<SystemMetric>();
     public virtual ICollection<ProcessMetric> ProcessMetrics { get; set; } = new List<ProcessMetric>();
+    public virtual SecurityPolicy? SecurityPolicy { get; set; }
+    public virtual ICollection<RemoteSession> RemoteSessions { get; set; } = new List<RemoteSession>();
+    public virtual ICollection<Command> Commands { get; set; } = new List<Command>();
 }

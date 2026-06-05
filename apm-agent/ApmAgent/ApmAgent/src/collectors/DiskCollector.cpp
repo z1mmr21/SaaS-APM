@@ -28,28 +28,24 @@ namespace apm {
                 return false;
             }
 
-            // Disk Read Bytes/sec
             status = PdhAddEnglishCounter(diskQuery_,
                 L"\\PhysicalDisk(_Total)\\Disk Read Bytes/sec", NULL, &diskReadCounter_);
             if (status != ERROR_SUCCESS) {
                 spdlog::warn("Failed to add Disk Read counter: {}", status);
             }
 
-            // Disk Write Bytes/sec
             status = PdhAddEnglishCounter(diskQuery_,
                 L"\\PhysicalDisk(_Total)\\Disk Write Bytes/sec", NULL, &diskWriteCounter_);
             if (status != ERROR_SUCCESS) {
                 spdlog::warn("Failed to add Disk Write counter: {}", status);
             }
 
-            // Disk Queue Length
             status = PdhAddEnglishCounter(diskQuery_,
                 L"\\PhysicalDisk(_Total)\\Current Disk Queue Length", NULL, &diskQueueCounter_);
             if (status != ERROR_SUCCESS) {
                 spdlog::warn("Failed to add Disk Queue counter: {}", status);
             }
 
-            // Первый сбор для инициализации
             PdhCollectQueryData(diskQuery_);
 
             spdlog::info("Disk Collector initialized successfully");
@@ -66,7 +62,6 @@ namespace apm {
         std::vector<DiskInfo> DiskCollector::getDiskInfo() {
             std::vector<DiskInfo> disks;
 
-            // Получаем все логические диски
             DWORD drives = GetLogicalDrives();
 
             for (int i = 0; i < 26; i++) {
@@ -74,7 +69,6 @@ namespace apm {
                     char driveLetter = 'A' + i;
                     std::string drivePath = std::string(1, driveLetter) + ":\\";
 
-                    // Проверяем тип диска (пропускаем CD-ROM и т.д.)
                     UINT driveType = GetDriveTypeA(drivePath.c_str());
                     if (driveType != DRIVE_FIXED && driveType != DRIVE_REMOVABLE) {
                         continue;
@@ -153,10 +147,8 @@ namespace apm {
 
             auto timestamp = std::chrono::system_clock::now();
 
-            // 1. Информация о дисках (usage, free space)
             auto disks = getDiskInfo();
             for (const auto& disk : disks) {
-                // Total space
                 Metric totalMetric;
                 totalMetric.agentId = agentId_;
                 totalMetric.metricName = "disk.total.bytes";
@@ -166,7 +158,6 @@ namespace apm {
                 totalMetric.metadata["drive"] = disk.driveLetter;
                 metrics.push_back(totalMetric);
 
-                // Free space
                 Metric freeMetric;
                 freeMetric.agentId = agentId_;
                 freeMetric.metricName = "disk.free.bytes";
@@ -176,7 +167,6 @@ namespace apm {
                 freeMetric.metadata["drive"] = disk.driveLetter;
                 metrics.push_back(freeMetric);
 
-                // Usage percent
                 Metric usageMetric;
                 usageMetric.agentId = agentId_;
                 usageMetric.metricName = "disk.usage.percent";
@@ -192,7 +182,6 @@ namespace apm {
                     disk.freeBytes / (1024.0 * 1024.0 * 1024.0));
             }
 
-            // 2. I/O Metrics
             if (initialized_) {
                 double readBytes = getDiskReadBytesPerSec();
                 if (readBytes >= 0) {
@@ -234,5 +223,5 @@ namespace apm {
             return metrics;
         }
 
-    } // namespace collectors
-} // namespace apm
+    }
+}

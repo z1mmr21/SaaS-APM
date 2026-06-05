@@ -2,6 +2,7 @@
 #include "../utils/StringUtils.h"
 #include <spdlog/spdlog.h>
 #include <algorithm>
+#include <set>
 
 namespace apm {
     namespace collectors {
@@ -13,7 +14,6 @@ namespace apm {
             , topN_(topN)
             , systemCpuCount_(0)
         {
-            // Получаем количество CPU в системе
             SYSTEM_INFO sysInfo;
             GetSystemInfo(&sysInfo);
             systemCpuCount_ = sysInfo.dwNumberOfProcessors;
@@ -62,7 +62,6 @@ namespace apm {
         }
 
         std::string ProcessCollector::getProcessCommandLine(DWORD pid) {
-            // Requires more privileges, simplified version
             return "";
         }
 
@@ -81,7 +80,6 @@ namespace apm {
             create.LowPart = createTime.dwLowDateTime;
             create.HighPart = createTime.dwHighDateTime;
 
-            // Convert to seconds
             return (now.QuadPart - create.QuadPart) / 10000000ULL;
         }
 
@@ -94,10 +92,8 @@ namespace apm {
             FILETIME nowTime;
             GetSystemTimeAsFileTime(&nowTime);
 
-            // Проверяем есть ли предыдущие данные
             auto it = cpuCache_.find(pid);
             if (it == cpuCache_.end()) {
-                // Первый замер - сохраняем данные
                 CpuUsageData data;
                 data.lastKernelTime = kernelTime;
                 data.lastUserTime = userTime;
@@ -107,7 +103,6 @@ namespace apm {
                 return 0.0;
             }
 
-            // Вычисляем разницу времени
             ULARGE_INTEGER nowKernel, nowUser, nowSample;
             ULARGE_INTEGER lastKernel, lastUser, lastSample;
 
@@ -133,13 +128,10 @@ namespace apm {
                 return it->second.lastCpuPercent;
             }
 
-            // CPU usage в процентах
             double cpuPercent = ((kernelDiff + userDiff) * 100.0) / timeDiff;
 
-            // Нормализуем на количество CPU
             cpuPercent /= systemCpuCount_;
 
-            // Обновляем кеш
             it->second.lastKernelTime = kernelTime;
             it->second.lastUserTime = userTime;
             it->second.lastSampleTime = nowTime;
@@ -151,13 +143,11 @@ namespace apm {
         bool ProcessCollector::getProcessDetails(HANDLE hProcess, DWORD pid, ProcessInfo& info) {
             info.pid = pid;
 
-            // Memory info
             PROCESS_MEMORY_COUNTERS_EX pmc;
             if (GetProcessMemoryInfo(hProcess, (PROCESS_MEMORY_COUNTERS*)&pmc, sizeof(pmc))) {
                 info.workingSetBytes = pmc.WorkingSetSize;
                 info.privateBytes = pmc.PrivateUsage;
 
-                // Virtual memory
                 MEMORY_BASIC_INFORMATION mbi;
                 SIZE_T address = 0;
                 SIZE_T virtualSize = 0;
@@ -166,12 +156,11 @@ namespace apm {
                         virtualSize += mbi.RegionSize;
                     }
                     address += mbi.RegionSize;
-                    if (address >= 0x7FFFFFFFFFFF) break; // Prevent infinite loop
+                    if (address >= 0x7FFFFFFFFFFF) break;
                 }
                 info.virtualBytes = virtualSize;
             }
 
-            // I/O info
             IO_COUNTERS ioCounters;
             if (GetProcessIoCounters(hProcess, &ioCounters)) {
                 info.ioReadBytes = ioCounters.ReadTransferCount;
@@ -180,10 +169,8 @@ namespace apm {
                 info.ioWriteOperations = ioCounters.WriteOperationCount;
             }
 
-            // Handle count
             GetProcessHandleCount(hProcess, &info.handleCount);
 
-            // CPU time
             FILETIME createTime, exitTime, kernelTime, userTime;
             if (GetProcessTimes(hProcess, &createTime, &exitTime, &kernelTime, &userTime)) {
                 ULARGE_INTEGER kernel, user;
@@ -192,26 +179,20 @@ namespace apm {
                 user.LowPart = userTime.dwLowDateTime;
                 user.HighPart = userTime.dwHighDateTime;
 
-                // Convert to milliseconds
                 info.cpuTime = (kernel.QuadPart + user.QuadPart) / 10000ULL;
 
-                // Creation time
                 ULARGE_INTEGER create;
                 create.LowPart = createTime.dwLowDateTime;
                 create.HighPart = createTime.dwHighDateTime;
-                info.creationTime = create.QuadPart / 10000000ULL - 11644473600ULL; // Convert to Unix timestamp
+                info.creationTime = create.QuadPart / 10000000ULL - 11644473600ULL;
             }
 
-            // CPU usage
             info.cpuPercent = getProcessCpuUsage(hProcess, pid);
 
-            // Uptime
             info.uptime = getProcessUptime(hProcess);
 
-            // Priority
             info.priority = GetPriorityClass(hProcess);
 
-            // Username
             info.username = getProcessUsername(hProcess);
 
             return true;
@@ -246,7 +227,6 @@ namespace apm {
                     info.threadCount = pe32.cntThreads;
                     info.pid = pe32.th32ProcessID;
 
-                    // Получаем детальную информацию
                     if (getProcessDetails(hProcess, pe32.th32ProcessID, info)) {
                         processes.push_back(info);
                     }
@@ -254,7 +234,6 @@ namespace apm {
                     CloseHandle(hProcess);
                 }
                 else {
-                    // Даже если не можем открыть процесс, добавляем базовую информацию
                     ProcessInfo info;
                     info.pid = pe32.th32ProcessID;
                     info.name = utils::StringUtils::wideToUtf8(pe32.szExeFile);
@@ -268,7 +247,6 @@ namespace apm {
 
             CloseHandle(snapshot);
 
-            // Сортируем по использованию памяти (по убыванию)
             std::sort(processes.begin(), processes.end(),
                 [](const ProcessInfo& a, const ProcessInfo& b) {
                     return a.workingSetBytes > b.workingSetBytes;
@@ -286,17 +264,14 @@ namespace apm {
 
             auto timestamp = std::chrono::system_clock::now();
 
-            // Получаем все процессы
             auto allProcesses = getAllProcesses();
 
-            // Определяем сколько процессов отправлять
             std::vector<ProcessInfo> processesToReport;
             if (collectAll_) {
                 processesToReport = allProcesses;
             }
             else {
-                // Берем только топ N
-                int count = min(topN_, (int)allProcesses.size());
+                int count = (std::min)(topN_, (int)allProcesses.size());
                 processesToReport.assign(allProcesses.begin(), allProcesses.begin() + count);
             }
 
@@ -313,7 +288,6 @@ namespace apm {
                 metadata["priority"] = proc.priority;
                 metadata["uptime"] = proc.uptime;
 
-                // CPU Usage
                 Metric cpuMetric;
                 cpuMetric.agentId = agentId_;
                 cpuMetric.metricName = "process.cpu.percent";
@@ -323,7 +297,6 @@ namespace apm {
                 cpuMetric.metadata = metadata;
                 metrics.push_back(cpuMetric);
 
-                // CPU Time
                 Metric cpuTimeMetric;
                 cpuTimeMetric.agentId = agentId_;
                 cpuTimeMetric.metricName = "process.cpu.time.ms";
@@ -333,7 +306,6 @@ namespace apm {
                 cpuTimeMetric.metadata = metadata;
                 metrics.push_back(cpuTimeMetric);
 
-                // Working Set Memory
                 Metric wsMetric;
                 wsMetric.agentId = agentId_;
                 wsMetric.metricName = "process.memory.workingset.bytes";
@@ -343,7 +315,6 @@ namespace apm {
                 wsMetric.metadata = metadata;
                 metrics.push_back(wsMetric);
 
-                // Private Memory
                 Metric privMetric;
                 privMetric.agentId = agentId_;
                 privMetric.metricName = "process.memory.private.bytes";
@@ -353,7 +324,6 @@ namespace apm {
                 privMetric.metadata = metadata;
                 metrics.push_back(privMetric);
 
-                // Virtual Memory
                 Metric virtMetric;
                 virtMetric.agentId = agentId_;
                 virtMetric.metricName = "process.memory.virtual.bytes";
@@ -363,7 +333,6 @@ namespace apm {
                 virtMetric.metadata = metadata;
                 metrics.push_back(virtMetric);
 
-                // I/O Read Bytes
                 Metric ioReadMetric;
                 ioReadMetric.agentId = agentId_;
                 ioReadMetric.metricName = "process.io.read.bytes";
@@ -373,7 +342,6 @@ namespace apm {
                 ioReadMetric.metadata = metadata;
                 metrics.push_back(ioReadMetric);
 
-                // I/O Write Bytes
                 Metric ioWriteMetric;
                 ioWriteMetric.agentId = agentId_;
                 ioWriteMetric.metricName = "process.io.write.bytes";
@@ -383,7 +351,6 @@ namespace apm {
                 ioWriteMetric.metadata = metadata;
                 metrics.push_back(ioWriteMetric);
 
-                // I/O Read Operations
                 Metric ioReadOpsMetric;
                 ioReadOpsMetric.agentId = agentId_;
                 ioReadOpsMetric.metricName = "process.io.read.operations";
@@ -393,7 +360,6 @@ namespace apm {
                 ioReadOpsMetric.metadata = metadata;
                 metrics.push_back(ioReadOpsMetric);
 
-                // I/O Write Operations
                 Metric ioWriteOpsMetric;
                 ioWriteOpsMetric.agentId = agentId_;
                 ioWriteOpsMetric.metricName = "process.io.write.operations";
@@ -404,8 +370,20 @@ namespace apm {
                 metrics.push_back(ioWriteOpsMetric);
             }
 
+            std::set<DWORD> activePids;
+            for (const auto& proc : allProcesses) {
+                activePids.insert(proc.pid);
+            }
+            for (auto it = cpuCache_.begin(); it != cpuCache_.end(); ) {
+                if (activePids.find(it->first) == activePids.end()) {
+                    it = cpuCache_.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+
             return metrics;
         }
 
-    } // namespace collectors
-} // namespace apm
+    }
+}

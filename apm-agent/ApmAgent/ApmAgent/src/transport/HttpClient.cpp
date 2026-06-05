@@ -2,6 +2,7 @@
 #include "../utils/StringUtils.h"
 #include <spdlog/spdlog.h>
 #include <sstream>
+#include <algorithm>
 
 namespace apm {
     namespace transport {
@@ -11,6 +12,8 @@ namespace apm {
             , timeoutSeconds_(timeoutSeconds)
             , port_(80)
             , https_(false)
+            , hSession_(nullptr)
+            , hConnect_(nullptr)
         {
             if (!parseUrl(baseUrl_, host_, basePath_, port_, https_)) {
                 spdlog::error("Failed to parse URL: {}", baseUrl_);
@@ -18,13 +21,56 @@ namespace apm {
         }
 
         HttpClient::~HttpClient() {
+            closeConnection();
+        }
+
+        void HttpClient::closeConnection() {
+            if (hConnect_) {
+                WinHttpCloseHandle(hConnect_);
+                hConnect_ = nullptr;
+            }
+            if (hSession_) {
+                WinHttpCloseHandle(hSession_);
+                hSession_ = nullptr;
+            }
+        }
+
+        bool HttpClient::ensureConnection() {
+            if (hSession_ && hConnect_) return true;
+
+            closeConnection();
+
+            hSession_ = WinHttpOpen(
+                L"APM-Agent/1.0",
+                WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                WINHTTP_NO_PROXY_NAME,
+                WINHTTP_NO_PROXY_BYPASS,
+                0
+            );
+
+            if (!hSession_) {
+                spdlog::error("Failed to open WinHTTP session");
+                return false;
+            }
+
+            int timeoutMs = timeoutSeconds_ * 1000;
+            WinHttpSetTimeouts(hSession_, timeoutMs, timeoutMs, timeoutMs, timeoutMs);
+
+            hConnect_ = WinHttpConnect(hSession_, host_.c_str(), port_, 0);
+            if (!hConnect_) {
+                spdlog::error("Failed to connect to server");
+                WinHttpCloseHandle(hSession_);
+                hSession_ = nullptr;
+                return false;
+            }
+
+            return true;
         }
 
         bool HttpClient::parseUrl(const std::string& url, std::wstring& host, std::wstring& path, int& port, bool& https) {
             spdlog::info("Parsing URL: {}", url);
             std::string urlCopy = url;
 
-            // Проверяем протокол
             if (urlCopy.find("https://") == 0) {
                 https = true;
                 port = 443;
@@ -40,7 +86,6 @@ namespace apm {
                 port = 80;
             }
 
-            // Находим путь
             size_t pathPos = urlCopy.find('/');
             std::string hostPart;
 
@@ -53,7 +98,6 @@ namespace apm {
                 path = L"/";
             }
 
-            // Проверяем порт в хосте
             size_t portPos = hostPart.find(':');
             if (portPos != std::string::npos) {
                 std::string hostStr = hostPart.substr(0, portPos);
@@ -83,44 +127,14 @@ namespace apm {
             response.success = false;
             response.statusCode = 0;
 
-            // Открываем сессию
-            HINTERNET hSession = WinHttpOpen(
-                L"APM-Agent/1.0",
-                WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
-                WINHTTP_NO_PROXY_NAME,
-                WINHTTP_NO_PROXY_BYPASS,
-                0
-            );
-
-            if (!hSession) {
-                response.error = "Failed to open WinHTTP session";
-                spdlog::error(response.error);
+            if (!ensureConnection()) {
+                response.error = "Failed to establish connection";
                 return response;
             }
 
-            // Устанавливаем таймауты (в миллисекундах)
-            int timeoutMs = timeoutSeconds_ * 1000;
-            WinHttpSetTimeouts(hSession, timeoutMs, timeoutMs, timeoutMs, timeoutMs);
-
-            // Подключаемся к серверу
-            HINTERNET hConnect = WinHttpConnect(
-                hSession,
-                host_.c_str(),
-                port_,
-                0
-            );
-
-            if (!hConnect) {
-                response.error = "Failed to connect to server";
-                spdlog::error(response.error);
-                WinHttpCloseHandle(hSession);
-                return response;
-            }
-
-            // Создаем запрос
             DWORD flags = https_ ? WINHTTP_FLAG_SECURE : 0;
             HINTERNET hRequest = WinHttpOpenRequest(
-                hConnect,
+                hConnect_,
                 method.c_str(),
                 path.c_str(),
                 NULL,
@@ -132,19 +146,16 @@ namespace apm {
             if (!hRequest) {
                 response.error = "Failed to create HTTP request";
                 spdlog::error(response.error);
-                WinHttpCloseHandle(hConnect);
-                WinHttpCloseHandle(hSession);
+                closeConnection();
                 return response;
             }
 
-            // Добавляем заголовки
             std::wstring headersStr = L"Content-Type: application/json\r\n";
             for (const auto& header : headers_) {
                 headersStr += utils::StringUtils::utf8ToWide(header.first) + L": " +
                     utils::StringUtils::utf8ToWide(header.second) + L"\r\n";
             }
 
-            // Отправляем запрос
             BOOL result = WinHttpSendRequest(
                 hRequest,
                 headersStr.c_str(),
@@ -159,23 +170,19 @@ namespace apm {
                 response.error = "Failed to send HTTP request";
                 spdlog::error(response.error);
                 WinHttpCloseHandle(hRequest);
-                WinHttpCloseHandle(hConnect);
-                WinHttpCloseHandle(hSession);
+                closeConnection();
                 return response;
             }
 
-            // Получаем ответ
             result = WinHttpReceiveResponse(hRequest, NULL);
             if (!result) {
                 response.error = "Failed to receive HTTP response";
                 spdlog::error(response.error);
                 WinHttpCloseHandle(hRequest);
-                WinHttpCloseHandle(hConnect);
-                WinHttpCloseHandle(hSession);
+                closeConnection();
                 return response;
             }
 
-            // Получаем статус код
             DWORD statusCode = 0;
             DWORD statusCodeSize = sizeof(statusCode);
             WinHttpQueryHeaders(
@@ -188,7 +195,6 @@ namespace apm {
             );
             response.statusCode = statusCode;
 
-            // Читаем тело ответа
             std::stringstream bodyStream;
             DWORD bytesAvailable = 0;
             DWORD bytesRead = 0;
@@ -204,7 +210,7 @@ namespace apm {
                     break;
                 }
 
-                DWORD bytesToRead = min(bytesAvailable, sizeof(buffer));
+                DWORD bytesToRead = (std::min)(bytesAvailable, (DWORD)sizeof(buffer));
                 if (!WinHttpReadData(hRequest, buffer, bytesToRead, &bytesRead)) {
                     break;
                 }
@@ -216,10 +222,7 @@ namespace apm {
             response.body = bodyStream.str();
             response.success = (statusCode >= 200 && statusCode < 300);
 
-            // Закрываем соединения
             WinHttpCloseHandle(hRequest);
-            WinHttpCloseHandle(hConnect);
-            WinHttpCloseHandle(hSession);
 
             return response;
         }
@@ -234,14 +237,7 @@ namespace apm {
             std::wstring fullPath = basePath_ + utils::StringUtils::utf8ToWide(cleanPath);
             std::string data = jsonData.dump();
 
-            /*spdlog::info("POST Request Details:");
-            spdlog::info("  Base path: {}", utils::StringUtils::wideToUtf8(basePath_));
-            spdlog::info("  Request path: {}", path);
-            spdlog::info("  Full path: {}", utils::StringUtils::wideToUtf8(fullPath));
-            spdlog::info("  Host: {}, Port: {}", utils::StringUtils::wideToUtf8(host_), port_);*/
-
             spdlog::debug("POST {} (size: {} bytes)", baseUrl_ + path, data.length());
-
 
             return sendRequest(L"POST", fullPath, data);
         }
@@ -268,5 +264,5 @@ namespace apm {
             timeoutSeconds_ = seconds;
         }
 
-    } // namespace transport
-} // namespace apm
+    }
+} 

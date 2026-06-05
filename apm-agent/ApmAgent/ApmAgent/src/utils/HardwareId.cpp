@@ -8,7 +8,6 @@ namespace apm {
     namespace utils {
 
         std::string HardwareId::getOrCreateAgentId() {
-            // Сначала пытаемся прочитать из реестра
             std::string agentId = readFromRegistry();
 
             if (!agentId.empty()) {
@@ -16,11 +15,9 @@ namespace apm {
                 return agentId;
             }
 
-            // Если нет - генерируем новый на основе HWID
             spdlog::info("Generating new Agent ID based on hardware...");
             agentId = generateAgentId();
 
-            // Сохраняем в реестр
             if (saveToRegistry(agentId)) {
                 spdlog::info("Agent ID saved to registry: {}", agentId);
             }
@@ -32,26 +29,21 @@ namespace apm {
         }
 
         std::string HardwareId::generateAgentId() {
-            // Получаем HWID
             std::string hwid = getHardwareId();
 
             spdlog::debug("Hardware ID: {}", hwid);
 
-            // Создаем хеш от HWID
             std::string hash = createHash(hwid);
 
-            // Формат: agent_<hwid_hash>
             return "agent_" + hash;
         }
 
         std::string HardwareId::getHardwareId() {
             std::stringstream ss;
 
-            // 1. CPU ID
             std::string cpuId = getCpuId();
             ss << cpuId;
 
-            // 2. Disk Serial
             std::string diskSerial = getDiskSerial();
             ss << diskSerial;
 
@@ -80,7 +72,6 @@ namespace apm {
             char volumeName[MAX_PATH + 1] = { 0 };
             char fileSystemName[MAX_PATH + 1] = { 0 };
 
-            // Получаем serial number системного диска (C:)
             if (GetVolumeInformationA(
                 "C:\\",
                 volumeName,
@@ -101,14 +92,12 @@ namespace apm {
         }
 
         std::string HardwareId::createHash(const std::string& input) {
-            // DJB2 hash algorithm (простой но эффективный)
             unsigned long long hash = 5381;
 
             for (char c : input) {
                 hash = ((hash << 5) + hash) + static_cast<unsigned char>(c);
             }
 
-            // Конвертируем в hex строку (16 символов для 64-bit hash)
             std::stringstream ss;
             ss << std::hex << std::setw(16) << std::setfill('0') << hash;
             return ss.str();
@@ -118,7 +107,6 @@ namespace apm {
             HKEY hKey;
             LONG result;
 
-            // Создаем ключ если не существует
             result = RegCreateKeyExA(
                 HKEY_LOCAL_MACHINE,
                 REGISTRY_KEY,
@@ -132,7 +120,6 @@ namespace apm {
                 return false;
             }
 
-            // Записываем значение
             result = RegSetValueExA(
                 hKey, REGISTRY_VALUE, 0, REG_SZ,
                 (const BYTE*)agentId.c_str(),
@@ -178,5 +165,5 @@ namespace apm {
             return "";
         }
 
-    } // namespace utils
-} // namespace apm
+    } 
+}

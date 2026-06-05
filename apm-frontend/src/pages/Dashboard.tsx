@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import {
   Box,
   Grid,
@@ -19,6 +19,8 @@ import {
   TableHead,
   TableRow,
   LinearProgress,
+  ToggleButton,
+  ToggleButtonGroup,
 } from '@mui/material';
 import {
   Memory as MemoryIcon,
@@ -26,86 +28,94 @@ import {
   Storage as StorageIcon,
   NetworkCheck as NetworkIcon,
   Circle as CircleIcon,
-  TrendingUp as TrendingUpIcon,
-  TrendingDown as TrendingDownIcon,
 } from '@mui/icons-material';
 import StatCard from '../components/StatCard';
 import ChartCard from '../components/ChartCard';
 import { useStore } from '../store/useStore';
-import { agentsApi, analyticsApi } from '../services/api';
+import { analyticsApi } from '../services/api';
+import { signalRService } from '../services/signalr';
 import { formatBytes, formatPercent, formatTimeAgo } from '../utils/format';
 
 export default function Dashboard() {
-  const { agents, selectedAgent, dashboardData, loading, error } = useStore();
-  const { setAgents, setSelectedAgent, setDashboardData, setLoading, setError } = useStore();
-  const [refreshInterval, setRefreshInterval] = useState<NodeJS.Timeout | null>(null);
+  const { agents, selectedAgent, dashboardData, loading, error, currentProject } = useStore();
+  const { setSelectedAgent, setDashboardData, setError } = useStore();
   const [topProcesses, setTopProcesses] = useState<any[]>([]);
+  const [timeRange, setTimeRange] = useState<string>('1h');
+  const prevAgentRef = useRef<string | null>(null);
+  const loadDashboardRef = useRef<(agentId: string) => void>(() => {});
 
-  // Загрузка списка агентов
-  useEffect(() => {
-    loadAgents();
-  }, []);
+  const getTimeRangeParams = useCallback(() => {
+    const to = new Date().toISOString();
+    const now = Date.now();
+    const hours: Record<string, number> = { '1h': 1, '6h': 6, '24h': 24, '7d': 168 };
+    const from = new Date(now - (hours[timeRange] || 1) * 3600000).toISOString();
+    return { from, to };
+  }, [timeRange]);
 
-  // Загрузка данных дашборда при выборе агента
+  // Reload when time range changes
   useEffect(() => {
     if (selectedAgent) {
+      setDashboardData(null);
       loadDashboardData(selectedAgent.agentId);
-      loadTopProcesses(selectedAgent.agentId);
-      
-      // Auto-refresh каждые 10 секунд
-      if (refreshInterval) {
-        clearInterval(refreshInterval);
+    }
+  }, [timeRange]);
+
+  // Load dashboard data when agent changes + SignalR subscription
+  useEffect(() => {
+    if (selectedAgent) {
+      const agentId = selectedAgent.agentId;
+
+      loadDashboardRef.current(agentId);
+      loadTopProcesses(agentId);
+
+      // Unsubscribe from previous agent
+      if (prevAgentRef.current && prevAgentRef.current !== agentId) {
+        signalRService.unsubscribeFromAgent(prevAgentRef.current);
       }
-      
+      prevAgentRef.current = agentId;
+
+      // Subscribe to new agent via SignalR
+      signalRService.subscribeToAgent(agentId);
+
+      const unsub = signalRService.onSystemMetrics((incomingAgentId) => {
+        if (incomingAgentId === agentId) {
+          loadDashboardRef.current(agentId);
+          loadTopProcesses(agentId);
+        }
+      });
+
+      // Fallback polling every 30s
       const interval = setInterval(() => {
-        loadDashboardData(selectedAgent.agentId);
-        loadTopProcesses(selectedAgent.agentId);
-      }, 10000);
-      
-      setRefreshInterval(interval);
-      
+        loadDashboardRef.current(agentId);
+        loadTopProcesses(agentId);
+      }, 30000);
+
       return () => {
-        if (interval) clearInterval(interval);
+        clearInterval(interval);
+        unsub();
       };
     }
-  }, [selectedAgent]);
+  }, [selectedAgent?.agentId]);
 
-  const loadAgents = async () => {
+  const loadDashboardData = useCallback(async (agentId: string) => {
     try {
-      setLoading(true);
-      const response = await agentsApi.getAll();
-      const agentsList = response.data;
-      setAgents(agentsList);
-      
-      // Выбираем первого онлайн агента
-      const onlineAgent = agentsList.find(a => a.isOnline);
-      if (onlineAgent) {
-        setSelectedAgent(onlineAgent);
-      } else if (agentsList.length > 0) {
-        setSelectedAgent(agentsList[0]);
-      }
-    } catch (err: any) {
-      setError(err.message || 'Failed to load agents');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const loadDashboardData = async (agentId: string) => {
-    try {
-      const response = await analyticsApi.getDashboard(agentId);
+      const { from, to } = getTimeRangeParams();
+      const response = await analyticsApi.getDashboard(agentId, from, to);
       setDashboardData(response.data);
       setError(null);
     } catch (err: any) {
       console.error('Failed to load dashboard data:', err);
       setError(err.message || 'Failed to load dashboard data');
     }
-  };
+  }, [getTimeRangeParams]);
+
+  // Keep ref in sync so callbacks always use latest time range
+  loadDashboardRef.current = loadDashboardData;
 
   const loadTopProcesses = async (agentId: string) => {
     try {
       const response = await analyticsApi.getTopProcesses(agentId);
-      setTopProcesses(response.data.slice(0, 10)); // Top 10
+      setTopProcesses(response.data.slice(0, 10));
     } catch (err: any) {
       console.error('Failed to load top processes:', err);
     }
@@ -114,34 +124,30 @@ export default function Dashboard() {
   const handleAgentChange = (agentId: string) => {
     const agent = agents.find(a => a.agentId === agentId);
     if (agent) {
+      setDashboardData(null);
       setSelectedAgent(agent);
     }
   };
 
-  if (loading && !dashboardData) {
-    return (
-      <Box display="flex" justifyContent="center" alignItems="center" minHeight="60vh">
-        <CircularProgress />
-      </Box>
-    );
-  }
+  // Ensure selectedAgent is valid within current agents list
+  const agentInList = selectedAgent && agents.some(a => a.agentId === selectedAgent.agentId);
 
-  if (error && !dashboardData) {
-    return (
-      <Box>
-        <Alert severity="error" sx={{ mb: 2 }}>
-          {error}
-        </Alert>
-      </Box>
-    );
-  }
-
-  if (!selectedAgent) {
+  if (agents.length === 0) {
     return (
       <Box>
         <Alert severity="info">
-          No agents found. Please start an agent to see monitoring data.
+          {currentProject
+            ? `No agents in project "${currentProject.name}". Add agents via the Projects page or switch to "My Agents".`
+            : 'No agents found. Go to Agents page and create a connection code to register your first agent.'}
         </Alert>
+      </Box>
+    );
+  }
+
+  if (!selectedAgent || !agentInList) {
+    return (
+      <Box display="flex" justifyContent="center" alignItems="center" minHeight="60vh">
+        <CircularProgress />
       </Box>
     );
   }
@@ -151,12 +157,18 @@ export default function Dashboard() {
   return (
     <Box>
       {/* Header */}
-      <Stack direction="row" justifyContent="space-between" alignItems="center" mb={4}>
+      <Stack
+        direction={{ xs: 'column', md: 'row' }}
+        justifyContent="space-between"
+        alignItems={{ xs: 'stretch', md: 'center' }}
+        spacing={2}
+        mb={4}
+      >
         <Box>
-          <Typography variant="h4" fontWeight={700} gutterBottom>
+          <Typography variant="h4" fontWeight={700} gutterBottom sx={{ fontSize: { xs: '1.5rem', sm: '2.125rem' } }}>
             System Overview
           </Typography>
-          <Stack direction="row" spacing={2} alignItems="center">
+          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
             <Chip
               icon={<CircleIcon sx={{ fontSize: 10 }} />}
               label={selectedAgent.isOnline ? 'Online' : 'Offline'}
@@ -167,7 +179,15 @@ export default function Dashboard() {
             <Typography variant="body2" color="text.secondary">
               Last seen: {formatTimeAgo(selectedAgent.lastSeenAt)}
             </Typography>
-            <Chip 
+            {currentProject && (
+              <Chip
+                label={currentProject.name}
+                size="small"
+                variant="outlined"
+                sx={{ fontWeight: 500 }}
+              />
+            )}
+            <Chip
               label={`${stats?.processCount || 0} processes`}
               size="small"
               variant="outlined"
@@ -175,34 +195,57 @@ export default function Dashboard() {
           </Stack>
         </Box>
 
-        {/* Agent Selector */}
-        <FormControl sx={{ minWidth: 300 }}>
-          <InputLabel>Select Agent</InputLabel>
-          <Select
-            value={selectedAgent.agentId}
-            label="Select Agent"
-            onChange={(e) => handleAgentChange(e.target.value)}
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ sm: 'center' }}>
+          {/* Time Range Selector */}
+          <ToggleButtonGroup
+            value={timeRange}
+            exclusive
+            onChange={(_, val) => val && setTimeRange(val)}
+            size="small"
+            sx={{
+              '& .MuiToggleButton-root': {
+                px: 2,
+                py: 0.5,
+                fontSize: '0.8rem',
+                fontWeight: 600,
+              },
+            }}
           >
-            {agents.map((agent) => (
-              <MenuItem key={agent.agentId} value={agent.agentId}>
-                <Stack direction="row" spacing={1} alignItems="center" width="100%">
-                  <CircleIcon
-                    sx={{
-                      fontSize: 10,
-                      color: agent.isOnline ? '#10b981' : '#ef4444',
-                    }}
-                  />
-                  <span>{agent.name || agent.hostname || agent.agentId}</span>
-                </Stack>
-              </MenuItem>
-            ))}
-          </Select>
-        </FormControl>
+            <ToggleButton value="1h">1H</ToggleButton>
+            <ToggleButton value="6h">6H</ToggleButton>
+            <ToggleButton value="24h">24H</ToggleButton>
+            <ToggleButton value="7d">7D</ToggleButton>
+          </ToggleButtonGroup>
+
+          {/* Agent Selector */}
+          <FormControl sx={{ minWidth: { xs: '100%', sm: 250, md: 300 } }}>
+            <InputLabel>Select Agent</InputLabel>
+            <Select
+              value={selectedAgent.agentId}
+              label="Select Agent"
+              onChange={(e) => handleAgentChange(e.target.value)}
+            >
+              {agents.map((agent) => (
+                <MenuItem key={agent.agentId} value={agent.agentId}>
+                  <Stack direction="row" spacing={1} alignItems="center" width="100%">
+                    <CircleIcon
+                      sx={{
+                        fontSize: 10,
+                        color: agent.isOnline ? '#10b981' : '#ef4444',
+                      }}
+                    />
+                    <span>{agent.name || agent.hostname || agent.agentId}</span>
+                  </Stack>
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+        </Stack>
       </Stack>
 
       {/* Stats Cards */}
       <Grid container spacing={3} mb={4}>
-        <Grid item xs={12} sm={6} md={3}>
+        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <StatCard
             title="CPU Usage"
             value={formatPercent(stats?.currentCpu || 0)}
@@ -216,11 +259,11 @@ export default function Dashboard() {
           />
         </Grid>
 
-        <Grid item xs={12} sm={6} md={3}>
+        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <StatCard
             title="Memory Usage"
             value={formatPercent(stats?.currentMemory || 0)}
-            subtitle={`${formatBytes(stats?.memoryUsedBytes || 0)} / ${formatBytes(stats?.memoryTotalBytes || 0)}`}
+            subtitle={`Avg: ${formatPercent(stats?.averageMemory || 0)}`}
             icon={<MemoryIcon />}
             color="secondary"
             trend={{
@@ -230,21 +273,21 @@ export default function Dashboard() {
           />
         </Grid>
 
-        <Grid item xs={12} sm={6} md={3}>
+        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <StatCard
             title="Disk Usage"
             value={formatPercent(stats?.currentDiskUsage || 0)}
-            subtitle={`${formatBytes(stats?.diskUsedBytes || 0)} used`}
+            subtitle="Disk space used"
             icon={<StorageIcon />}
             color="warning"
           />
         </Grid>
 
-        <Grid item xs={12} sm={6} md={3}>
+        <Grid size={{ xs: 12, sm: 6, md: 3 }}>
           <StatCard
             title="Network"
             value={formatBytes(stats?.networkBytesPerSec || 0) + '/s'}
-            subtitle={`${formatBytes(stats?.networkTotalBytes || 0)} total`}
+            subtitle="Current throughput"
             icon={<NetworkIcon />}
             color="success"
           />
@@ -253,8 +296,7 @@ export default function Dashboard() {
 
       {/* Charts */}
       <Grid container spacing={3} mb={4}>
-        {/* CPU Chart */}
-        <Grid item xs={12} lg={6}>
+        <Grid size={{ xs: 12, lg: 6 }}>
           <ChartCard
             title="CPU Usage"
             subtitle="Real-time CPU usage percentage"
@@ -270,8 +312,7 @@ export default function Dashboard() {
           />
         </Grid>
 
-        {/* Memory Chart */}
-        <Grid item xs={12} lg={6}>
+        <Grid size={{ xs: 12, lg: 6 }}>
           <ChartCard
             title="Memory Usage"
             subtitle="Real-time memory usage percentage"
@@ -287,8 +328,7 @@ export default function Dashboard() {
           />
         </Grid>
 
-        {/* Disk I/O Chart */}
-        <Grid item xs={12} lg={6}>
+        <Grid size={{ xs: 12, lg: 6 }}>
           <ChartCard
             title="Disk I/O"
             subtitle="Disk read/write operations"
@@ -304,8 +344,7 @@ export default function Dashboard() {
           />
         </Grid>
 
-        {/* Network Chart */}
-        <Grid item xs={12} lg={6}>
+        <Grid size={{ xs: 12, lg: 6 }}>
           <ChartCard
             title="Network Traffic"
             subtitle="Network bytes sent/received"
@@ -323,7 +362,7 @@ export default function Dashboard() {
       </Grid>
 
       {/* Top Processes Table */}
-      <Paper sx={{ p: 3, mb: 3 }}>
+      <Paper sx={{ p: { xs: 2, sm: 3 }, mb: 3 }}>
         <Stack direction="row" justifyContent="space-between" alignItems="center" mb={3}>
           <Box>
             <Typography variant="h6" fontWeight={600} gutterBottom>
@@ -333,7 +372,7 @@ export default function Dashboard() {
               Highest resource consuming processes
             </Typography>
           </Box>
-          <Chip 
+          <Chip
             label="Real-time"
             size="small"
             color="primary"
@@ -342,16 +381,15 @@ export default function Dashboard() {
           />
         </Stack>
 
-        <TableContainer>
-          <Table>
+        <TableContainer sx={{ overflowX: 'auto' }}>
+          <Table sx={{ minWidth: { xs: 380, sm: 600 } }}>
             <TableHead>
               <TableRow>
                 <TableCell><strong>Process Name</strong></TableCell>
-                <TableCell align="right"><strong>PID</strong></TableCell>
+                <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}><strong>PID</strong></TableCell>
                 <TableCell align="right"><strong>CPU %</strong></TableCell>
                 <TableCell align="right"><strong>Memory</strong></TableCell>
-                <TableCell align="right"><strong>Threads</strong></TableCell>
-                <TableCell width="200px"><strong>Usage</strong></TableCell>
+                <TableCell sx={{ minWidth: { xs: 80, sm: 150 }, display: { xs: 'none', md: 'table-cell' } }}><strong>Usage</strong></TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -371,16 +409,17 @@ export default function Dashboard() {
                           fontSize: '0.75rem',
                           fontWeight: 600,
                           color: index < 3 ? 'white' : 'text.secondary',
+                          flexShrink: 0,
                         }}
                       >
                         {index + 1}
                       </Box>
-                      <Typography variant="body2" fontWeight={500}>
+                      <Typography variant="body2" fontWeight={500} noWrap>
                         {proc.name}
                       </Typography>
                     </Stack>
                   </TableCell>
-                  <TableCell align="right">
+                  <TableCell align="right" sx={{ display: { xs: 'none', sm: 'table-cell' } }}>
                     <Typography variant="body2" color="text.secondary">
                       {proc.pid}
                     </Typography>
@@ -395,19 +434,14 @@ export default function Dashboard() {
                   </TableCell>
                   <TableCell align="right">
                     <Typography variant="body2">
-                      {formatBytes(proc.memoryBytes)}
+                      {formatBytes(proc.memoryMb * 1024 * 1024)}
                     </Typography>
                   </TableCell>
-                  <TableCell align="right">
-                    <Typography variant="body2" color="text.secondary">
-                      {proc.threads}
-                    </Typography>
-                  </TableCell>
-                  <TableCell>
+                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
                     <Stack spacing={0.5}>
-                      <LinearProgress 
-                        variant="determinate" 
-                        value={Math.min(proc.cpuPercent, 100)} 
+                      <LinearProgress
+                        variant="determinate"
+                        value={Math.min(proc.cpuPercent, 100)}
                         color={proc.cpuPercent > 50 ? 'error' : proc.cpuPercent > 25 ? 'warning' : 'primary'}
                         sx={{ height: 6, borderRadius: 3 }}
                       />
@@ -432,9 +466,9 @@ export default function Dashboard() {
       </Paper>
 
       {/* System Info Footer */}
-      <Paper sx={{ p: 3 }}>
+      <Paper sx={{ p: { xs: 2, sm: 3 } }}>
         <Grid container spacing={3}>
-          <Grid item xs={12} md={3}>
+          <Grid size={{ xs: 12, md: 3 }}>
             <Typography variant="caption" color="text.secondary" display="block" gutterBottom>
               HOSTNAME
             </Typography>
@@ -442,15 +476,15 @@ export default function Dashboard() {
               {selectedAgent.hostname || 'N/A'}
             </Typography>
           </Grid>
-          <Grid item xs={12} md={3}>
+          <Grid size={{ xs: 12, md: 3 }}>
             <Typography variant="caption" color="text.secondary" display="block" gutterBottom>
-              AGENT VERSION
+              OS VERSION
             </Typography>
             <Typography variant="body2" fontWeight={600}>
-              {selectedAgent.version || '1.0.0'}
+              {selectedAgent.osVersion || 'N/A'}
             </Typography>
           </Grid>
-          <Grid item xs={12} md={3}>
+          <Grid size={{ xs: 12, md: 3 }}>
             <Typography variant="caption" color="text.secondary" display="block" gutterBottom>
               UPTIME
             </Typography>
@@ -458,7 +492,7 @@ export default function Dashboard() {
               {formatTimeAgo(selectedAgent.firstSeenAt)}
             </Typography>
           </Grid>
-          <Grid item xs={12} md={3}>
+          <Grid size={{ xs: 12, md: 3 }}>
             <Typography variant="caption" color="text.secondary" display="block" gutterBottom>
               TOTAL PROCESSES
             </Typography>

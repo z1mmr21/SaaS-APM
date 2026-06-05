@@ -8,15 +8,16 @@ namespace apm {
             : maxSize_(maxSize)
             , lastFlushTime_(std::chrono::system_clock::now())
         {
-            buffer_.reserve(maxSize);
         }
 
         void MetricBuffer::add(const Metric& metric) {
             std::lock_guard<std::mutex> lock(mutex_);
 
             if (buffer_.size() >= maxSize_) {
-                spdlog::warn("Buffer is full, dropping oldest metric");
-                buffer_.erase(buffer_.begin());
+                size_t dropCount = maxSize_ / 10;
+                if (dropCount < 1) dropCount = 1;
+                buffer_.erase(buffer_.begin(), buffer_.begin() + dropCount);
+                spdlog::debug("Buffer full ({}/{}), dropped {} oldest metrics", buffer_.size(), maxSize_, dropCount);
             }
 
             buffer_.push_back(metric);
@@ -25,19 +26,34 @@ namespace apm {
         void MetricBuffer::add(const std::vector<Metric>& metrics) {
             std::lock_guard<std::mutex> lock(mutex_);
 
-            for (const auto& metric : metrics) {
-                if (buffer_.size() >= maxSize_) {
-                    spdlog::warn("Buffer is full, dropping oldest metric");
-                    buffer_.erase(buffer_.begin());
-                }
-                buffer_.push_back(metric);
+            size_t spaceNeeded = (buffer_.size() + metrics.size() > maxSize_)
+                ? (buffer_.size() + metrics.size() - maxSize_)
+                : 0;
+
+            if (spaceNeeded > 0) {
+                size_t dropCount = spaceNeeded;
+                if (dropCount > buffer_.size()) dropCount = buffer_.size();
+                buffer_.erase(buffer_.begin(), buffer_.begin() + dropCount);
+                spdlog::debug("Buffer overflow: dropped {} old metrics to fit {} new (capacity: {})",
+                    dropCount, metrics.size(), maxSize_);
+            }
+
+            if (metrics.size() > maxSize_) {
+                size_t skip = metrics.size() - maxSize_;
+                buffer_.clear();
+                buffer_.insert(buffer_.end(), metrics.begin() + skip, metrics.end());
+                spdlog::debug("Batch ({}) exceeds buffer capacity ({}), kept latest {} metrics",
+                    metrics.size(), maxSize_, buffer_.size());
+            }
+            else {
+                buffer_.insert(buffer_.end(), metrics.begin(), metrics.end());
             }
         }
 
         std::vector<Metric> MetricBuffer::flush() {
             std::lock_guard<std::mutex> lock(mutex_);
 
-            std::vector<Metric> result = buffer_;
+            std::vector<Metric> result(buffer_.begin(), buffer_.end());
             buffer_.clear();
             lastFlushTime_ = std::chrono::system_clock::now();
 
@@ -46,7 +62,7 @@ namespace apm {
 
         std::vector<Metric> MetricBuffer::peek() const {
             std::lock_guard<std::mutex> lock(mutex_);
-            return buffer_;
+            return std::vector<Metric>(buffer_.begin(), buffer_.end());
         }
 
         bool MetricBuffer::isFull() const {
@@ -82,5 +98,5 @@ namespace apm {
             buffer_.clear();
         }
 
-    } // namespace transport
-} // namespace apm
+    } 
+}

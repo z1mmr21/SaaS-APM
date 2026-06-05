@@ -28,7 +28,6 @@ namespace apm {
 
             auto timestamp = std::chrono::system_clock::now();
 
-            // Total Physical Memory
             Metric totalMem;
             totalMem.agentId = agentId_;
             totalMem.metricName = "memory.total.bytes";
@@ -37,7 +36,6 @@ namespace apm {
             totalMem.timestamp = timestamp;
             metrics.push_back(totalMem);
 
-            // Available Physical Memory
             Metric availMem;
             availMem.agentId = agentId_;
             availMem.metricName = "memory.available.bytes";
@@ -46,7 +44,6 @@ namespace apm {
             availMem.timestamp = timestamp;
             metrics.push_back(availMem);
 
-            // Memory Usage Percentage
             Metric usagePercent;
             usagePercent.agentId = agentId_;
             usagePercent.metricName = "memory.usage.percent";
@@ -62,5 +59,5 @@ namespace apm {
             return metrics;
         }
 
-    } // namespace collectors
-} // namespace apm
+    } 
+} 

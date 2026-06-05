@@ -13,5 +13,5 @@ namespace apm {
             virtual std::string getName() const = 0;
         };
 
-    } // namespace collectors
-} // namespace apm
+    }
+}

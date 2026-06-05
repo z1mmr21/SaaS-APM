@@ -20,5 +20,5 @@ namespace apm {
             bool enabled_;
         };
 
-    } // namespace collectors
-} // namespace apm
+    }
+}

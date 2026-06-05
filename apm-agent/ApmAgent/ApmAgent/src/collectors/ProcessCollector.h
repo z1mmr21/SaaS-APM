@@ -18,26 +18,21 @@ namespace apm {
             std::string username;
             std::string commandLine;
 
-            // CPU
             double cpuPercent;
             unsigned long long cpuTime; // in milliseconds
 
-            // Memory
             unsigned long long workingSetBytes;
             unsigned long long privateBytes;
             unsigned long long virtualBytes;
 
-            // I/O
             unsigned long long ioReadBytes;
             unsigned long long ioWriteBytes;
             unsigned long long ioReadOperations;
             unsigned long long ioWriteOperations;
 
-            // Handles & Threads
             DWORD handleCount;
             DWORD threadCount;
 
-            // Status
             DWORD priority;
             unsigned long long creationTime; // timestamp
             unsigned long long uptime; // seconds
@@ -63,33 +58,21 @@ namespace apm {
             void setTopN(int topN) { topN_ = topN; }
 
         private:
-            // Получить все процессы с полной информацией
             std::vector<ProcessInfo> getAllProcesses();
-
-            // Получить детальную информацию о процессе
             bool getProcessDetails(HANDLE hProcess, DWORD pid, ProcessInfo& info);
-
-            // Получить CPU usage для процесса
             double getProcessCpuUsage(HANDLE hProcess, DWORD pid);
-
-            // Получить username процесса
             std::string getProcessUsername(HANDLE hProcess);
-
-            // Получить command line процесса
             std::string getProcessCommandLine(DWORD pid);
-
-            // Получить uptime процесса
             unsigned long long getProcessUptime(HANDLE hProcess);
 
             std::string agentId_;
             bool enabled_;
-            bool collectAll_; // Собирать все процессы или только топ N
+            bool collectAll_;
             int topN_;
 
-            // Кеш для расчета CPU usage
             std::map<DWORD, CpuUsageData> cpuCache_;
             int systemCpuCount_;
         };
 
-    } // namespace collectors
-} // namespace apm
+    } 
+} 

@@ -12,4 +12,4 @@ namespace apm {
         std::string ip_address;
     };
 
-} // namespace apm
+}

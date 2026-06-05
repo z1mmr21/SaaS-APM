@@ -1,90 +1,109 @@
 #include "AgentMode.h"
 #include <spdlog/spdlog.h>
 #include <nlohmann/json.hpp>
+#include <algorithm>
 
 namespace apm {
     namespace core {
 
-        AgentMode::AgentMode()
-            : currentMode_(CollectionMode::PASSIVE)
-            , intervalSeconds_(60)
-            , topProcessCount_(20)
-            , lastModeCheck_(std::chrono::system_clock::now())
+        AgentPolicy::AgentPolicy()
+            : policyMaxTier_(1)
+            , shellEnabled_(false)
+            , fileWriteEnabled_(false)
+            , fileDeleteEnabled_(false)
+            , maxSessionMinutes_(60)
+            , rateLimitPerMinute_(10)
+            , collectionIntervalSeconds_(5)
+            , localMaxTier_(1) 
+            , sessionActive_(false)
+            , sessionMaxTier_(0)
         {
         }
 
-        CollectionMode AgentMode::getMode() const {
-            return currentMode_.load();
-        }
-
-        ModeConfig AgentMode::getModeConfig() const {
-            ModeConfig config;
-            config.mode = currentMode_.load();
-            config.intervalSeconds = intervalSeconds_.load();
-            config.topProcessCount = topProcessCount_.load();
+        PolicyConfig AgentPolicy::getPolicy() const {
+            PolicyConfig config;
+            config.maxTier = getEffectiveMaxTier();
+            config.shellEnabled = shellEnabled_.load();
+            config.fileWriteEnabled = fileWriteEnabled_.load();
+            config.fileDeleteEnabled = fileDeleteEnabled_.load();
+            config.maxSessionMinutes = maxSessionMinutes_.load();
+            config.rateLimitPerMinute = rateLimitPerMinute_.load();
+            config.collectionIntervalSeconds = collectionIntervalSeconds_.load();
             return config;
         }
 
-        void AgentMode::setMode(CollectionMode mode, int intervalSeconds) {
-            CollectionMode oldMode = currentMode_.load();
-            currentMode_ = mode;
-
-            if (intervalSeconds > 0) {
-                intervalSeconds_ = intervalSeconds;
-            }
-
-            if (oldMode != mode) {
-                std::string modeStr = (mode == CollectionMode::ACTIVE) ? "ACTIVE" : "PASSIVE";
-                spdlog::info("Agent mode changed to: {} (interval: {}s, topN: {})",
-                    modeStr, intervalSeconds_.load(), topProcessCount_.load());
-            }
+        int AgentPolicy::getCollectionInterval() const {
+            return collectionIntervalSeconds_.load();
         }
 
-        bool AgentMode::updateFromJson(const std::string& jsonResponse) {
+        bool AgentPolicy::updateFromJson(const std::string& jsonResponse) {
             try {
                 auto json = nlohmann::json::parse(jsonResponse);
 
-                if (!json.contains("mode")) {
-                    return false;
+                if (json.contains("maxTier")) {
+                    int requestedTier = json["maxTier"].get<int>();
+                    int localMax = localMaxTier_.load();
+                    int effectiveTier = (std::min)(requestedTier, localMax);
+                    policyMaxTier_ = effectiveTier;
+
+                    if (requestedTier > localMax) {
+                        spdlog::warn("Policy violation: backend requested tier {}, local max is {}. Using {}",
+                            requestedTier, localMax, effectiveTier);
+                    }
                 }
 
-                std::string modeStr = json["mode"].get<std::string>();
-                CollectionMode newMode = (modeStr == "active") ?
-                    CollectionMode::ACTIVE : CollectionMode::PASSIVE;
-
-                int interval = intervalSeconds_.load();
-                if (json.contains("interval")) {
-                    interval = json["interval"].get<int>();
+                if (json.contains("shellEnabled")) shellEnabled_ = json["shellEnabled"].get<bool>();
+                if (json.contains("fileWriteEnabled")) fileWriteEnabled_ = json["fileWriteEnabled"].get<bool>();
+                if (json.contains("fileDeleteEnabled")) fileDeleteEnabled_ = json["fileDeleteEnabled"].get<bool>();
+                if (json.contains("maxSessionMinutes")) maxSessionMinutes_ = json["maxSessionMinutes"].get<int>();
+                if (json.contains("rateLimitPerMinute")) rateLimitPerMinute_ = json["rateLimitPerMinute"].get<int>();
+                if (json.contains("collectionIntervalSeconds")) {
+                    int interval = json["collectionIntervalSeconds"].get<int>();
+                    interval = (std::max)(1, (std::min)(interval, 60));
+                    collectionIntervalSeconds_ = interval;
                 }
 
-                if (json.contains("topProcessCount")) {
-                    topProcessCount_ = json["topProcessCount"].get<int>();
-                }
+                auto policy = getPolicy();
+                spdlog::info("Policy updated: maxTier={}, shell={}, fileWrite={}, interval={}s",
+                    policy.maxTier, policy.shellEnabled, policy.fileWriteEnabled,
+                    policy.collectionIntervalSeconds);
 
-                setMode(newMode, interval);
                 return true;
-
             }
             catch (const std::exception& e) {
-                spdlog::error("Failed to parse mode JSON: {}", e.what());
+                spdlog::error("Failed to parse policy JSON: {}", e.what());
                 return false;
             }
         }
 
-        bool AgentMode::shouldCheckMode(int checkIntervalSeconds) const {
-            std::lock_guard<std::mutex> lock(mutex_);
+        bool AgentPolicy::isTierAllowed(int tier) const {
+            if (!sessionActive_.load()) {
+                return false;
+            }
 
-            auto now = std::chrono::system_clock::now();
-            auto elapsed = std::chrono::duration_cast<std::chrono::seconds>(
-                now - lastModeCheck_).count();
+            int effectiveMax = getEffectiveMaxTier();
+            int sessionMax = sessionMaxTier_.load();
 
-            return elapsed >= checkIntervalSeconds;
+            return tier <= effectiveMax && tier <= sessionMax;
         }
 
-        void AgentMode::markModeChecked() {
-            std::lock_guard<std::mutex> lock(mutex_);
-            lastModeCheck_ = std::chrono::system_clock::now();
+        void AgentPolicy::setSessionActive(bool active, int sessionMaxTier) {
+            sessionActive_ = active;
+            if (active) {
+                sessionMaxTier_ = sessionMaxTier;
+                spdlog::info("Remote session started (maxTier: {})", sessionMaxTier);
+            }
+            else {
+                sessionMaxTier_ = 0;
+                spdlog::info("Remote session ended");
+            }
         }
 
-    } // namespace core
-} // namespace apm
+        int AgentPolicy::getEffectiveMaxTier() const {
+            int local = localMaxTier_.load();
+            int policy = policyMaxTier_.load();
+            return (std::min)(local, policy);
+        }
+
+    } 
+}

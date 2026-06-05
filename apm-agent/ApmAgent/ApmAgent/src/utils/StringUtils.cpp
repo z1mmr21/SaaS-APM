@@ -38,5 +38,5 @@ namespace apm {
             return (start < end) ? std::string(start, end) : std::string();
         }
 
-    } // namespace utils
-} // namespace apm
+    } 
+} 

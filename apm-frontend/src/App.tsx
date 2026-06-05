@@ -1,10 +1,22 @@
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import { ThemeProvider, createTheme, CssBaseline } from '@mui/material';
 import Layout from './components/Layout';
+import ProtectedRoute from './components/ProtectedRoute';
+import Login from './pages/Login';
+import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
 import Agents from './pages/Agents';
 import TaskManager from './pages/TaskManager';
 import Settings from './pages/Settings';
+import RemoteControl from './pages/RemoteControl';
+import RemoteDesktop from './pages/RemoteDesktop';
+import Services from './pages/Services';
+import FileManager from './pages/FileManager';
+import SystemInfo from './pages/SystemInfo';
+import EventLog from './pages/EventLog';
+import ScheduledTasks from './pages/ScheduledTasks';
+import Projects from './pages/Projects';
+import ErrorBoundary from './components/ErrorBoundary';
 
 // Modern dark theme inspired by Vercel, Linear, Grafana
 const modernTheme = createTheme({
@@ -125,14 +137,38 @@ function App() {
     <ThemeProvider theme={modernTheme}>
       <CssBaseline />
       <Router>
-        <Layout>
-          <Routes>
-            <Route path="/" element={<Dashboard />} />
-            <Route path="/agents" element={<Agents />} />
-            <Route path="/tasks" element={<TaskManager />} />
-            <Route path="/settings" element={<Settings />} />
-          </Routes>
-        </Layout>
+        <Routes>
+          {/* Public routes */}
+          <Route path="/login" element={<Login />} />
+          <Route path="/register" element={<Register />} />
+
+          {/* Protected routes */}
+          <Route
+            path="/*"
+            element={
+              <ProtectedRoute>
+                <ErrorBoundary>
+                <Layout>
+                  <Routes>
+                    <Route path="/" element={<Dashboard />} />
+                    <Route path="/projects" element={<Projects />} />
+                    <Route path="/agents" element={<Agents />} />
+                    <Route path="/tasks" element={<TaskManager />} />
+                    <Route path="/remote" element={<RemoteControl />} />
+                    <Route path="/desktop" element={<RemoteDesktop />} />
+                    <Route path="/services" element={<Services />} />
+                    <Route path="/files" element={<FileManager />} />
+                    <Route path="/system" element={<SystemInfo />} />
+                    <Route path="/events" element={<EventLog />} />
+                    <Route path="/scheduled" element={<ScheduledTasks />} />
+                    <Route path="/settings" element={<Settings />} />
+                  </Routes>
+                </Layout>
+                </ErrorBoundary>
+              </ProtectedRoute>
+            }
+          />
+        </Routes>
       </Router>
     </ThemeProvider>
   );

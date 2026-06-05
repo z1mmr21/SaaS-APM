@@ -36,10 +36,8 @@ namespace apm {
             bool initialize();
             void cleanup();
 
-            // Получить информацию о сетевых интерфейсах
             std::vector<NetworkInterfaceInfo> getNetworkInterfaces();
 
-            // Получить bandwidth через PDH
             double getNetworkBytesSentPerSec();
             double getNetworkBytesReceivedPerSec();
             double getNetworkBandwidthUsagePercent();
@@ -48,11 +46,10 @@ namespace apm {
             bool enabled_;
             bool initialized_;
 
-            // PDH counters
             PDH_HQUERY networkQuery_;
             PDH_HCOUNTER bytesSentCounter_;
             PDH_HCOUNTER bytesReceivedCounter_;
         };
 
-    } // namespace collectors
-} // namespace apm
+    }
+}

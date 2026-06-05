@@ -1,24 +1,44 @@
+using System.Security.Claims;
 using ApmBackend.Application.Services;
+using ApmBackend.Infrastructure.Data;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace ApmBackend.API.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
+[Authorize]
 public class AnalyticsController : ControllerBase
 {
     private readonly IAnalyticsService _analyticsService;
+    private readonly ApmDbContext _context;
     private readonly ILogger<AnalyticsController> _logger;
 
-    public AnalyticsController(IAnalyticsService analyticsService, ILogger<AnalyticsController> logger)
+    public AnalyticsController(IAnalyticsService analyticsService, ApmDbContext context, ILogger<AnalyticsController> logger)
     {
         _analyticsService = analyticsService;
+        _context = context;
         _logger = logger;
     }
 
-    /// <summary>
-    /// Получить все данные для дашборда
-    /// </summary>
+    private int GetUserId() => int.Parse(User.FindFirstValue("userId")!);
+
+    private async Task<bool> UserHasAccessToAgent(string agentId)
+    {
+        var userId = GetUserId();
+        var agent = await _context.Agents.FirstOrDefaultAsync(a => a.AgentId == agentId);
+        if (agent == null) return false;
+
+        if (agent.OwnerId == userId) return true;
+
+        if (agent.ProjectId.HasValue)
+            return await _context.ProjectMembers.AnyAsync(m => m.ProjectId == agent.ProjectId.Value && m.UserId == userId);
+
+        return false;
+    }
+
     [HttpGet("dashboard/{agentId}")]
     public async Task<IActionResult> GetDashboard(
         string agentId,
@@ -27,6 +47,9 @@ public class AnalyticsController : ControllerBase
     {
         try
         {
+            if (!await UserHasAccessToAgent(agentId))
+                return NotFound(new { error = "Agent not found" });
+
             var dashboard = await _analyticsService.GetDashboardDataAsync(agentId, from, to);
             return Ok(dashboard);
         }
@@ -37,9 +60,6 @@ public class AnalyticsController : ControllerBase
         }
     }
 
-    /// <summary>
-    /// Получить временной ряд CPU
-    /// </summary>
     [HttpGet("cpu/{agentId}")]
     public async Task<IActionResult> GetCpuTimeSeries(
         string agentId,
@@ -49,6 +69,9 @@ public class AnalyticsController : ControllerBase
     {
         try
         {
+            if (!await UserHasAccessToAgent(agentId))
+                return NotFound(new { error = "Agent not found" });
+
             var toDate = to ?? DateTime.UtcNow;
             var fromDate = from ?? toDate.AddHours(-1);
 
@@ -62,9 +85,6 @@ public class AnalyticsController : ControllerBase
         }
     }
 
-    /// <summary>
-    /// Получить временной ряд Memory
-    /// </summary>
     [HttpGet("memory/{agentId}")]
     public async Task<IActionResult> GetMemoryTimeSeries(
         string agentId,
@@ -74,6 +94,9 @@ public class AnalyticsController : ControllerBase
     {
         try
         {
+            if (!await UserHasAccessToAgent(agentId))
+                return NotFound(new { error = "Agent not found" });
+
             var toDate = to ?? DateTime.UtcNow;
             var fromDate = from ?? toDate.AddHours(-1);
 
@@ -87,9 +110,6 @@ public class AnalyticsController : ControllerBase
         }
     }
 
-    /// <summary>
-    /// Получить топ процессов
-    /// </summary>
     [HttpGet("processes/top/{agentId}")]
     public async Task<IActionResult> GetTopProcesses(
         string agentId,
@@ -97,6 +117,9 @@ public class AnalyticsController : ControllerBase
     {
         try
         {
+            if (!await UserHasAccessToAgent(agentId))
+                return NotFound(new { error = "Agent not found" });
+
             var processes = await _analyticsService.GetTopProcessesAsync(agentId, limit);
             return Ok(processes);
         }
@@ -107,9 +130,6 @@ public class AnalyticsController : ControllerBase
         }
     }
 
-    /// <summary>
-    /// Получить статистику по метрике
-    /// </summary>
     [HttpGet("metric/{agentId}/{metricName}")]
     public async Task<IActionResult> GetMetricStats(
         string agentId,
@@ -119,6 +139,9 @@ public class AnalyticsController : ControllerBase
     {
         try
         {
+            if (!await UserHasAccessToAgent(agentId))
+                return NotFound(new { error = "Agent not found" });
+
             var stats = await _analyticsService.GetMetricStatsAsync(agentId, metricName, from, to);
             return Ok(stats);
         }

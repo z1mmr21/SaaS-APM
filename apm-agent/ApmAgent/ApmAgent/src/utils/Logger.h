@@ -6,18 +6,18 @@
 #include <spdlog/sinks/stdout_color_sinks.h>
 
 namespace apm {
-namespace utils {
+    namespace utils {
 
-class Logger {
-public:
-    static void initialize(const std::string& logFile, const std::string& logLevel);
-    static void shutdown();
+        class Logger {
+        public:
+            static void initialize(const std::string& logFile, const std::string& logLevel);
+            static void shutdown();
 
-    static std::shared_ptr<spdlog::logger> get();
+            static std::shared_ptr<spdlog::logger> get();
 
-private:
-    static std::shared_ptr<spdlog::logger> logger_;
-};
+        private:
+            static std::shared_ptr<spdlog::logger> logger_;
+        };
 
-} // namespace utils
-} // namespace apm
+    } 
+} 

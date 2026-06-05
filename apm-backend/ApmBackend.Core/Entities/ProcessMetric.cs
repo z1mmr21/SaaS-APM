@@ -47,7 +47,6 @@ public class ProcessMetric
     [Column("created_at")]
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
-    // Navigation property
     [ForeignKey("AgentIdRef")]
     public virtual Agent? Agent { get; set; }
 }

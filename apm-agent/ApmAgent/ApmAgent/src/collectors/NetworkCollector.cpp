@@ -44,21 +44,18 @@ namespace apm {
                 return false;
             }
 
-            // Network Bytes Sent/sec
             status = PdhAddEnglishCounter(networkQuery_,
                 L"\\Network Interface(*)\\Bytes Sent/sec", NULL, &bytesSentCounter_);
             if (status != ERROR_SUCCESS) {
                 spdlog::warn("Failed to add Network Bytes Sent counter: {}", status);
             }
 
-            // Network Bytes Received/sec
             status = PdhAddEnglishCounter(networkQuery_,
                 L"\\Network Interface(*)\\Bytes Received/sec", NULL, &bytesReceivedCounter_);
             if (status != ERROR_SUCCESS) {
                 spdlog::warn("Failed to add Network Bytes Received counter: {}", status);
             }
 
-            // Первый сбор для инициализации
             PdhCollectQueryData(networkQuery_);
 
             spdlog::info("Network Collector initialized successfully");
@@ -76,7 +73,6 @@ namespace apm {
             std::vector<NetworkInterfaceInfo> interfaces;
 
             ULONG bufferSize = 0;
-            // Первый вызов для получения размера
             GetAdaptersAddresses(AF_UNSPEC, 0, NULL, NULL, &bufferSize);
 
             std::vector<BYTE> buffer(bufferSize);
@@ -102,7 +98,6 @@ namespace apm {
 
                     NetworkInterfaceInfo info;
 
-                    // FriendlyName -> UTF-8
                     int size = WideCharToMultiByte(CP_UTF8, 0,
                         pCurrAddresses->FriendlyName, -1, NULL, 0, NULL, NULL);
                     std::string friendlyName(size - 1, 0);
@@ -126,7 +121,7 @@ namespace apm {
                     if (GetIfEntry2(&row) == NO_ERROR) {
                         info.bytesSent = row.OutOctets;
                         info.bytesReceived = row.InOctets;
-                        info.speed = row.TransmitLinkSpeed / 1000000; // Mbps
+                        info.speed = row.TransmitLinkSpeed / 1000000; 
                     }
 
                     info.isUp = (pCurrAddresses->OperStatus == IfOperStatusUp);
@@ -176,10 +171,8 @@ namespace apm {
 
             auto timestamp = std::chrono::system_clock::now();
 
-            // 1. Информация о сетевых интерфейсах
             auto interfaces = getNetworkInterfaces();
             for (const auto& iface : interfaces) {
-                // Bytes sent (cumulative)
                 Metric sentMetric;
                 sentMetric.agentId = agentId_;
                 sentMetric.metricName = "network.bytes.sent";
@@ -189,7 +182,6 @@ namespace apm {
                 sentMetric.metadata["interface"] = iface.name;
                 metrics.push_back(sentMetric);
 
-                // Bytes received (cumulative)
                 Metric recvMetric;
                 recvMetric.agentId = agentId_;
                 recvMetric.metricName = "network.bytes.received";
@@ -199,7 +191,6 @@ namespace apm {
                 recvMetric.metadata["interface"] = iface.name;
                 metrics.push_back(recvMetric);
 
-                // Link speed
                 Metric speedMetric;
                 speedMetric.agentId = agentId_;
                 speedMetric.metricName = "network.speed.mbps";
@@ -216,7 +207,6 @@ namespace apm {
                     iface.bytesReceived / (1024.0 * 1024.0));
             }
 
-            // 2. Bandwidth usage (rate)
             if (initialized_) {
                 double bytesSent = getNetworkBytesSentPerSec();
                 if (bytesSent >= 0) {
@@ -247,5 +237,5 @@ namespace apm {
             return metrics;
         }
 
-    } // namespace collectors
-} // namespace apm
+    } 
+} 

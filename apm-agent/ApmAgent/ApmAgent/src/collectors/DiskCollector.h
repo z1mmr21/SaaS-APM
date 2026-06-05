@@ -32,25 +32,18 @@ namespace apm {
         private:
             bool initialize();
             void cleanup();
-
-            // Получить информацию о дисках
             std::vector<DiskInfo> getDiskInfo();
-
-            // Получить метрики I/O через PDH
             double getDiskReadBytesPerSec();
             double getDiskWriteBytesPerSec();
             double getDiskQueueLength();
-
             std::string agentId_;
             bool enabled_;
             bool initialized_;
-
-            // PDH counters для I/O метрик
             PDH_HQUERY diskQuery_;
             PDH_HCOUNTER diskReadCounter_;
             PDH_HCOUNTER diskWriteCounter_;
             PDH_HCOUNTER diskQueueCounter_;
         };
 
-    } // namespace collectors
-} // namespace apm
+    }
+}

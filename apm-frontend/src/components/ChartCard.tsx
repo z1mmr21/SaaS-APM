@@ -40,6 +40,12 @@ export default function ChartCard({
       textStyle: {
         color: '#fff',
       },
+      formatter: (params: any) => {
+        const point = Array.isArray(params) ? params[0] : params;
+        const time = point.axisValue;
+        const val = typeof point.value === 'number' ? point.value.toFixed(1) : point.value;
+        return `${time}<br/>${point.marker} ${point.seriesName}: <b>${val}${suffix}</b>`;
+      },
     },
     xAxis: {
       type: 'category',
@@ -73,6 +79,7 @@ export default function ChartCard({
       axisLabel: {
         color: theme.palette.text.secondary,
         fontSize: 11,
+        formatter: (value: number) => `${value}${suffix}`,
       },
       splitLine: {
         show: showGrid,
@@ -105,11 +112,11 @@ export default function ChartCard({
             colorStops: [
               {
                 offset: 0,
-                color: 'rgba(59, 130, 246, 0.3)',
+                color: color + '4D', // 30% opacity
               },
               {
                 offset: 1,
-                color: 'rgba(59, 130, 246, 0)',
+                color: color + '00', // 0% opacity
               },
             ],
           },
@@ -120,10 +127,10 @@ export default function ChartCard({
   };
 
   return (
-    <Card>
-      <CardContent>
+    <Card sx={{ height: '100%' }}>
+      <CardContent sx={{ p: { xs: 1.5, sm: 2, md: 3 }, '&:last-child': { pb: { xs: 1.5, sm: 2, md: 3 } } }}>
         <Box mb={2}>
-          <Typography variant="h6" fontWeight={600}>
+          <Typography variant="h6" fontWeight={600} sx={{ fontSize: { xs: '1rem', sm: '1.25rem' } }}>
             {title}
           </Typography>
           {subtitle && (
@@ -132,7 +139,7 @@ export default function ChartCard({
             </Typography>
           )}
         </Box>
-        <ReactECharts option={option} style={{ height: `${height}px` }} />
+        <ReactECharts option={option} style={{ height: `${height}px`, minHeight: '200px' }} />
       </CardContent>
     </Card>
   );

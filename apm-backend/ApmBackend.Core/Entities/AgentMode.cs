@@ -17,7 +17,7 @@ public class AgentMode
     [Required]
     [MaxLength(20)]
     [Column("mode")]
-    public string Mode { get; set; } = "passive"; // "active" или "passive"
+    public string Mode { get; set; } = "passive"; 
 
     [Column("interval_seconds")]
     public int IntervalSeconds { get; set; } = 60;
@@ -35,7 +35,6 @@ public class AgentMode
     [Column("updated_at")]
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 
-    // Navigation property
     [ForeignKey("AgentIdRef")]
     public virtual Agent? Agent { get; set; }
 }
